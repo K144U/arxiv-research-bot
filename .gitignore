@@ -1,0 +1,58 @@
+# Environment variables
+.env
+.env.local
+.env.*.local
+
+# Claude Code
+.claude/
+
+# n8n
+*.credentials.json
+n8n-data/
+.n8n/
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+
+# OS generated files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Temporary files
+tmp/
+temp/
+*.tmp
+
+# Build outputs
+dist/
+build/
+
+# Dependencies (if any scripts added later)
+node_modules/
+
+# Test coverage
+coverage/
+
+# Backup files
+*.bak
+*.backup
+
+# Sensitive data
+*.pem
+*.key
+secrets/
+credentials/

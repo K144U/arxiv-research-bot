@@ -1,0 +1,1021 @@
+{
+  "name": "Telegram research bot",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "id": "ff2c7cb3-049a-405e-9d0c-679ceeb9fede",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1,
+      "position": [
+        -656,
+        992
+      ],
+      "webhookId": "778874c5-3c89-474b-b9eb-4589894673cf",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const msg = $input.first().json.message;\nconst text = msg.text || '';\nconst chatId = msg.chat.id;\n\nlet route = 'unknown';\nlet payload = '';\n\nif (/^\\/research\\s+.+/i.test(text)) {\n  route = 'research';\n  payload = text.replace(/^\\/research\\s+/i, '').trim();\n} else if (/^\\/ask\\s+.+/i.test(text)) {\n  route = 'ask';\n  payload = text.replace(/^\\/ask\\s+/i, '').trim();\n} else if (/^\\/list$/i.test(text)) {\n  route = 'list';\n} else if (/^\\/clear$/i.test(text)) {\n  route = 'clear';\n} else if (/^\\/help$/i.test(text) || text === '/start') {\n  route = 'help';\n}\n\nreturn [{ json: { route, payload, chatId } }];"
+      },
+      "id": "5daff33d-b6c9-4e0b-bf15-401352d6cc6e",
+      "name": "Parse Command",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -432,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.route === 'research') {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "fcd699bc-9256-46a6-b080-e85b7d43b30a",
+      "name": "Filter Research",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.route === 'ask') {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "b50ebb94-5f74-403f-a589-7318c2bc84d0",
+      "name": "Filter Ask",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.route === 'list') {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "3b18d10d-53f7-40f3-994c-7241d1970849",
+      "name": "Filter List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.route === 'clear') {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "4b7070e3-d4bc-4813-8e41-444fa6be2709",
+      "name": "Filter Clear",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        1184
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.route === 'help') {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "f2d6136e-40d3-47c9-b34f-00a69fccafcc",
+      "name": "Filter Help",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -208,
+        1376
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=http://export.arxiv.org/api/query?search_query=all:{{ encodeURIComponent($json.payload) }}&start=0&max_results=5&sortBy=relevance",
+        "options": {}
+      },
+      "id": "e182cc4b-e80a-497a-a2f8-1fa4d4b87b57",
+      "name": "arXiv Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        16,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const xml = $input.first().json.data;\nconst chatId = $('Parse Command').first().json.chatId;\nconst topic = $('Parse Command').first().json.payload;\n\nconst entries = [];\nconst regex = /<entry>([\\s\\S]*?)<\\/entry>/g;\nlet m;\n\nwhile ((m = regex.exec(xml)) !== null) {\n  const e = m[1];\n  const id = (e.match(/<id>([^<]+)<\\/id>/) || [])[1] || '';\n  const arxivId = id.replace('http://arxiv.org/abs/', '');\n  const title = ((e.match(/<title>([\\s\\S]*?)<\\/title>/) || [])[1] || '').replace(/\\s+/g, ' ').trim();\n  const summary = ((e.match(/<summary>([\\s\\S]*?)<\\/summary>/) || [])[1] || '').replace(/\\s+/g, ' ').trim();\n  \n  if (arxivId && title) {\n    entries.push({\n      id: arxivId,\n      title,\n      summary,\n      pdfUrl: 'https://arxiv.org/pdf/' + arxivId + '.pdf',\n      arxivUrl: id,\n      chatId,\n      topic\n    });\n  }\n}\n\nif (entries.length === 0) {\n  return [{ json: { error: true, chatId, topic } }];\n}\n\nreturn entries.map(e => ({ json: e }));"
+      },
+      "id": "7a975dbc-d86c-49fb-8552-0a0d9d145e58",
+      "name": "Parse arXiv",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        416
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (!data.error) {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "6640a507-0282-44f3-a53c-6101d67c125f",
+      "name": "Has Papers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.error) {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "935774a6-2499-483d-8e15-bb95e1d497d6",
+      "name": "No Papers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        512
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.pdfUrl }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "429b7b89-0c1c-48c3-bdf0-c5da85226468",
+      "name": "Download PDF",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        688,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "text",
+        "options": {}
+      },
+      "id": "14406ed1-7515-49b4-8405-e5c6c90830d6",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        912,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const items = $input.all();\nconst allPapers = $('Has Papers').all();\n\nconst results = [];\n\nfor (let i = 0; i < items.length; i++) {\n  const text = items[i].json.data || '';\n  const paper = allPapers[i]?.json || {};\n  \n  let clean = text.replace(/\\s+/g, ' ').trim();\n  if (clean.length < 200) clean = paper.summary || '';\n  \n  const chunks = [];\n  const size = 1500;\n  let pos = 0;\n  \n  while (pos < clean.length && chunks.length < 8) {\n    const chunk = clean.slice(pos, pos + size).trim();\n    if (chunk.length > 50) {\n      chunks.push({\n        text: chunk,\n        paperId: paper.id || 'unknown',\n        paperTitle: paper.title || 'Unknown Title',\n        paperUrl: paper.arxivUrl || '',\n        pdfUrl: paper.pdfUrl || '',\n        chunkIndex: chunks.length,\n        chatId: paper.chatId,\n        topic: paper.topic\n      });\n    }\n    pos += size - 100;\n  }\n  \n  chunks.forEach(c => results.push({ json: c }));\n}\n\nreturn results;"
+      },
+      "id": "c4b6fb6a-0a26-48d0-a1e7-7542c90a42c1",
+      "name": "Chunk Text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"input\": {{ JSON.stringify($json.text) }}, \"model\": \"text-embedding-3-small\"}",
+        "options": {}
+      },
+      "id": "993d74d8-dc09-496f-9656-004370ea7547",
+      "name": "Embed Chunk",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1360,
+        320
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "zvb2OxKtjAJ342Oz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const emb = $input.first().json.data[0].embedding;\nconst chunk = $('Chunk Text').item.json;\n\n// Generate a numeric ID\nconst str = chunk.paperId + '-' + chunk.chunkIndex;\nlet hash = 0;\nfor (let i = 0; i < str.length; i++) {\n  const char = str.charCodeAt(i);\n  hash = ((hash << 5) - hash) + char;\n  hash = hash & hash;\n}\nconst numericId = Math.abs(hash);\n\n// Build the complete request body\nconst requestBody = {\n  points: [{\n    id: numericId,\n    vector: emb,\n    payload: {\n      text: chunk.text,\n      paperId: chunk.paperId,\n      paperTitle: chunk.paperTitle,\n      paperUrl: chunk.paperUrl,\n      chunkIndex: chunk.chunkIndex\n    }\n  }]\n};\n\nreturn [{ \n  json: { \n    ...chunk, \n    embedding: emb,\n    pointId: numericId,\n    requestBody: JSON.stringify(requestBody)\n  } \n}];"
+      },
+      "id": "24c9923b-a3f9-4984-a04f-7084380e65c6",
+      "name": "Merge Embedding",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1584,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "https://379f6161-c6a0-4a17-b4a4-dfe7446730ae.eu-west-2-0.aws.cloud.qdrant.io/collections/research_papers/points",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ $json.requestBody }}",
+        "options": {}
+      },
+      "id": "34d3d0b2-b302-4fe1-91bc-9c5866f8040e",
+      "name": "Store Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        1808,
+        320
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "u1im26tIIlgr2MTf",
+          "name": "Qdrant API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $('Parse Command').first().json.chatId;\nconst topic = $('Parse Command').first().json.payload;\nconst papers = $('Parse arXiv').all().filter(p => !p.json.error);\nconst chunks = $input.all().length;\n\nlet msg = '✅ Research Complete!\\n\\n';\nmsg += '📚 Topic: ' + topic + '\\n';\nmsg += '📄 Papers: ' + papers.length + '\\n';\nmsg += '🧩 Chunks: ' + chunks + '\\n\\n';\n\npapers.forEach((p, i) => {\n  msg += (i+1) + '. ' + p.json.title.substring(0, 50) + '...\\n';\n});\n\nmsg += '\\nUse /ask <question> to query.';\n\nreturn [{ json: { chatId, text: msg } }];"
+      },
+      "id": "7c2655a3-60fe-484d-b07a-00ecbf6fdebb",
+      "name": "Success Message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2032,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "fbcc1e04-1e5c-47ea-b6e9-d605e366bb5b",
+      "name": "Send Success",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        2256,
+        320
+      ],
+      "webhookId": "eb1d5063-e8f5-455b-99e8-583352ab7f35",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "=❌ No papers found for: {{ $json.topic }}",
+        "additionalFields": {}
+      },
+      "id": "03d4af7a-3bb3-40b8-bcae-748bd96c7287",
+      "name": "Send No Papers",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        688,
+        512
+      ],
+      "webhookId": "c1142aec-9c3e-4b40-87a7-57a6a35540b4",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/embeddings",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"input\": {{ JSON.stringify($json.payload) }}, \"model\": \"text-embedding-3-small\"}",
+        "options": {}
+      },
+      "id": "8d88e9fc-9165-49d4-8319-3e391cb528a0",
+      "name": "Embed Question",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        16,
+        800
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "zvb2OxKtjAJ342Oz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://379f6161-c6a0-4a17-b4a4-dfe7446730ae.eu-west-2-0.aws.cloud.qdrant.io/collections/research_papers/points/search",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"vector\": {{ JSON.stringify($json.data[0].embedding) }}, \"limit\": 5, \"with_payload\": true}",
+        "options": {}
+      },
+      "id": "d9964e11-b36e-4075-b73a-db033b9124ef",
+      "name": "Search Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        240,
+        800
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "u1im26tIIlgr2MTf",
+          "name": "Qdrant API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const results = $input.first().json.result || [];\nconst question = $('Parse Command').first().json.payload;\nconst chatId = $('Parse Command').first().json.chatId;\n\nif (results.length === 0) {\n  return [{ json: { hasResults: false, chatId } }];\n}\n\nlet context = '';\nconst sources = [];\nconst seen = new Set();\n\nresults.forEach((r, i) => {\n  const p = r.payload;\n  context += '[' + (i+1) + '] From \"' + p.paperTitle + '\":\\n' + p.text + '\\n\\n';\n  if (!seen.has(p.paperId)) {\n    seen.add(p.paperId);\n    sources.push({ title: p.paperTitle, url: p.paperUrl });\n  }\n});\n\nreturn [{ json: { hasResults: true, question, context, sources, chatId } }];"
+      },
+      "id": "d7a09580-d303-49a0-86f6-3b172ee4c4df",
+      "name": "Build Context",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (data.hasResults) {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "4c164b29-935f-4a92-8f2c-0b20ff6614c8",
+      "name": "Has Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const data = $input.first().json;\nif (!data.hasResults) {\n  return [{ json: data }];\n}\nreturn [];"
+      },
+      "id": "db98c0a8-968a-42ed-90d4-c6b32f205fc9",
+      "name": "No Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        688,
+        896
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\"model\": \"gpt-4o-mini\", \"temperature\": 0.3, \"max_tokens\": 1000, \"messages\": [{\"role\": \"system\", \"content\": \"You are a research assistant. Answer based on the provided excerpts. Cite sources.\"}, {\"role\": \"user\", \"content\": {{ JSON.stringify(\"Question: \" + $json.question + \"\\n\\nContext:\\n\" + $json.context) }}}]}",
+        "options": {}
+      },
+      "id": "3c74b2db-95d0-49d6-9e92-10f086a3ccbf",
+      "name": "Generate Answer",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        912,
+        704
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "zvb2OxKtjAJ342Oz",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const answer = $input.first().json.choices[0].message.content;\nconst ctx = $('Build Context').first().json;\n\nlet msg = '📖 Answer:\\n\\n' + answer + '\\n\\n📚 Sources:\\n';\nctx.sources.forEach((s, i) => {\n  msg += (i+1) + '. ' + s.title.substring(0, 40) + '... - ' + s.url + '\\n';\n});\n\nreturn [{ json: { chatId: ctx.chatId, text: msg } }];"
+      },
+      "id": "fe1a468a-1284-4f07-ab05-cda5bb2f109c",
+      "name": "Format Answer",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1136,
+        704
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "9690ce2e-c839-484a-b027-49c22fd3e7d3",
+      "name": "Send Answer",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        1360,
+        704
+      ],
+      "webhookId": "778bed57-05ba-4258-a082-91421b4b5d45",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "❌ No results found. Use /research <topic> first.",
+        "additionalFields": {}
+      },
+      "id": "0f1f45cd-02be-47d2-982e-86a3eb0a9549",
+      "name": "Send No Results",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        912,
+        896
+      ],
+      "webhookId": "8090a9fd-546a-4e80-8a74-4f05e49e8566",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://379f6161-c6a0-4a17-b4a4-dfe7446730ae.eu-west-2-0.aws.cloud.qdrant.io/collections/research_papers/points/scroll",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"limit\": 100, \"with_payload\": true}",
+        "options": {}
+      },
+      "id": "87303491-90a5-463f-b708-330934ea7d1a",
+      "name": "List Qdrant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        16,
+        992
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "u1im26tIIlgr2MTf",
+          "name": "Qdrant API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const chatId = $('Parse Command').first().json.chatId;\nconst points = ($input.first().json.result || {}).points || [];\n\nif (points.length === 0) {\n  return [{ json: { chatId, text: '📭 Library empty. Use /research <topic> to add papers.' } }];\n}\n\nconst papers = new Map();\npoints.forEach(p => {\n  const d = p.payload;\n  if (!papers.has(d.paperId)) papers.set(d.paperId, { title: d.paperTitle, url: d.paperUrl, chunks: 0 });\n  papers.get(d.paperId).chunks++;\n});\n\nlet msg = '📚 Your Library (' + papers.size + ' papers):\\n\\n';\nlet i = 1;\npapers.forEach(p => {\n  msg += i + '. ' + p.title.substring(0, 40) + '... (' + p.chunks + ' chunks)\\n';\n  i++;\n});\nmsg += '\\nUse /ask <question> to query.';\n\nreturn [{ json: { chatId, text: msg } }];"
+      },
+      "id": "3abbb9aa-3bf4-41a3-b5e7-ee83f92090a4",
+      "name": "Format List",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        992
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {}
+      },
+      "id": "2721948a-2854-4e57-aee6-9e542f6569a4",
+      "name": "Send List",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        464,
+        992
+      ],
+      "webhookId": "fbb110f7-961f-41da-aab8-87ef16e9fe0b",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "DELETE",
+        "url": "https://379f6161-c6a0-4a17-b4a4-dfe7446730ae.eu-west-2-0.aws.cloud.qdrant.io/collections/research_papers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "926e3a83-2534-4154-b018-b0d2f2c47fe5",
+      "name": "Delete Collection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        16,
+        1184
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "u1im26tIIlgr2MTf",
+          "name": "Qdrant API"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "https://379f6161-c6a0-4a17-b4a4-dfe7446730ae.eu-west-2-0.aws.cloud.qdrant.io/collections/research_papers",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "{\"vectors\": {\"size\": 1536, \"distance\": \"Cosine\"}}",
+        "options": {}
+      },
+      "id": "8854d9c4-8924-435a-9197-a72328d757ae",
+      "name": "Recreate Collection",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4,
+      "position": [
+        240,
+        1184
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "u1im26tIIlgr2MTf",
+          "name": "Qdrant API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Parse Command').first().json.chatId }}",
+        "text": "🗑️ Library cleared!",
+        "additionalFields": {}
+      },
+      "id": "f8f4b703-b6f8-41cd-acd7-f3f1ba6957eb",
+      "name": "Send Clear",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        464,
+        1184
+      ],
+      "webhookId": "5f4f31ef-f89e-4239-8c16-c16b63de5750",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chatId }}",
+        "text": "🤖 arXiv Research Bot\\n\\n/research <topic> - Add papers\\n/ask <question> - Query papers\\n/list - Show library\\n/clear - Reset library\\n/help - This message",
+        "additionalFields": {}
+      },
+      "id": "41bc7b62-1fa8-4b2c-bb5e-79b03f074c5b",
+      "name": "Send Help",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1,
+      "position": [
+        16,
+        1376
+      ],
+      "webhookId": "8e445d84-0fd4-4b65-b060-12e163380982",
+      "credentials": {
+        "telegramApi": {
+          "id": "az7s3FxAnr5laeO8",
+          "name": "Research assistant"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Parse Command",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Command": {
+      "main": [
+        [
+          {
+            "node": "Filter Research",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Filter Ask",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Filter List",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Filter Clear",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Filter Help",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Research": {
+      "main": [
+        [
+          {
+            "node": "arXiv Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Ask": {
+      "main": [
+        [
+          {
+            "node": "Embed Question",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter List": {
+      "main": [
+        [
+          {
+            "node": "List Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Clear": {
+      "main": [
+        [
+          {
+            "node": "Delete Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filter Help": {
+      "main": [
+        [
+          {
+            "node": "Send Help",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "arXiv Search": {
+      "main": [
+        [
+          {
+            "node": "Parse arXiv",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse arXiv": {
+      "main": [
+        [
+          {
+            "node": "Has Papers",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "No Papers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Papers": {
+      "main": [
+        [
+          {
+            "node": "Download PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Papers": {
+      "main": [
+        [
+          {
+            "node": "Send No Papers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download PDF": {
+      "main": [
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Chunk Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chunk Text": {
+      "main": [
+        [
+          {
+            "node": "Embed Chunk",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Chunk": {
+      "main": [
+        [
+          {
+            "node": "Merge Embedding",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Embedding": {
+      "main": [
+        [
+          {
+            "node": "Store Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Store Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Success Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Success Message": {
+      "main": [
+        [
+          {
+            "node": "Send Success",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embed Question": {
+      "main": [
+        [
+          {
+            "node": "Search Qdrant",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Search Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Build Context",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Context": {
+      "main": [
+        [
+          {
+            "node": "Has Results",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "No Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Results": {
+      "main": [
+        [
+          {
+            "node": "Generate Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "No Results": {
+      "main": [
+        [
+          {
+            "node": "Send No Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Answer": {
+      "main": [
+        [
+          {
+            "node": "Format Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format Answer": {
+      "main": [
+        [
+          {
+            "node": "Send Answer",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "List Qdrant": {
+      "main": [
+        [
+          {
+            "node": "Format List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format List": {
+      "main": [
+        [
+          {
+            "node": "Send List",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Delete Collection": {
+      "main": [
+        [
+          {
+            "node": "Recreate Collection",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recreate Collection": {
+      "main": [
+        [
+          {
+            "node": "Send Clear",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": false
+  },
+  "versionId": "8002d080-d06c-4c93-8460-860fb47d9390",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "9b76cf5cefcf6e2adff89bc4ae39e48db26d0e95e79ad48461a8460622bf6c56"
+  },
+  "id": "aagaGwXNOuaOFWwbkjjGW",
+  "tags": []
+}

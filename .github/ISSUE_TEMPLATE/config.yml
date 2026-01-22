@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Questions & Discussions
+    url: https://github.com/K144U/arxiv-research-bot/discussions
+    about: Ask questions and discuss with the community
+  - name: n8n Community
+    url: https://community.n8n.io/
+    about: Get help with n8n-specific questions
